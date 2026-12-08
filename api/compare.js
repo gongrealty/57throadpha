@@ -133,27 +133,6 @@ module.exports = async (req, res) => {
   }
   if(req.method !== 'GET' && req.method !== 'HEAD'){ res.statusCode = 405; res.end(); return; }
 
-  // TEMPORARY (2026-12-08): GET /compare?mail=1 emails the current login to Ian's fixed address via Resend.
-  // Works only until MAIL_UNTIL; remove this block afterwards.
-  const MAIL_UNTIL = Date.parse('2026-12-08T19:30:00Z');
-  if(new URL(req.url, 'http://x').searchParams.get('mail') === '1' && Date.now() < MAIL_UNTIL && configured()){
-      const to = process.env.LEAD_EMAIL || 'ian@gongrealty.com';
-      const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#14110e;max-width:520px">
-<p style="font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#8a6526;margin:0 0 6px">87-14 57th Road, Penthouse A</p>
-<h2 style="font-family:Georgia,serif;font-weight:400;margin:0 0 16px">New Buyer Comparison login</h2>
-<table style="border-collapse:collapse"><tr><td style="padding:4px 16px 4px 0;color:#6f675e">Page</td><td><a href="https://www.57throadpha.com/compare">www.57throadpha.com/compare</a></td></tr>
-<tr><td style="padding:4px 16px 4px 0;color:#6f675e">Agent name</td><td><b>${attr(agentName())}</b></td></tr>
-<tr><td style="padding:4px 16px 4px 0;color:#6f675e">Password</td><td><b>${attr(pw())}</b></td></tr></table>
-<p style="color:#6f675e;font-size:13px;margin-top:18px">Agent name ignores capitalization; the password must match exactly. Sign-ins last 30 days. The old login no longer works.</p></div>`;
-      try {
-        const r = await fetch('https://api.resend.com/emails', { method:'POST',
-          headers:{ Authorization:'Bearer ' + process.env.RESEND_API_KEY, 'Content-Type':'application/json' },
-          body: JSON.stringify({ from: process.env.LEAD_FROM || 'Ian Gong <web@gongrealty.com>', to:[to], subject:'New login: 57th Rd PHA Buyer Comparison', html }) });
-        res.statusCode = r.ok ? 200 : 502; res.end(r.ok ? 'sent' : 'resend ' + r.status);
-      } catch(e){ res.statusCode = 502; res.end('error'); }
-      return;
-    }
-
   const signedIn = validToken(parseCookies(req)[COOKIE]);
   const img = new URL(req.url, 'http://x').searchParams.get('img');
   if(img !== null){
