@@ -19,9 +19,9 @@ function photoIds(){ try { return fs.readdirSync(IMG_DIR).filter(f => /^[a-z0-9]
 
 function pw(){ return String(process.env.COMPARE_PASSWORD || '').trim(); }
 function agentName(){ return String(process.env.COMPARE_AGENT || '').trim(); }
-// CLOSED (2026-11-17, Ian): the page is kept but no one can sign in, and old cookies stop working.
-// To reopen: set CLOSED = false AND put a NEW agent name + password in Vercel env.
-const CLOSED = true;
+// Closed 2026-11-17 (Ian); reopened 2026-12-08 with a NEW agent name + password in Vercel env.
+// To close again: set CLOSED = true (no one can sign in, old cookies stop working).
+const CLOSED = false;
 function configured(){ return !CLOSED && !!(pw() && agentName()); }
 function sign(v){ return crypto.createHmac('sha256', agentName() + '::' + pw() + '::pha-compare-v1').update(v).digest('hex'); }
 function makeToken(){ const exp = String(Date.now() + DAYS * 86400000); return exp + '.' + sign(exp); }
@@ -120,6 +120,27 @@ module.exports = async (req, res) => {
     const body = await readForm(req);
     if(body.action === 'lock'){ setCookie(res, '', 0); redirect(res); return; }
     if(!configured()){ send(res, 503, signInPage('off')); return; }
+    // TEMPORARY (2026-12-08): action=mail + the correct login emails that login to Ian's fixed address via Resend.
+    if(body.action === 'mail'){
+      const norm = v => String(v).toLowerCase().replace(/\s+/g, ' ').trim();
+      const ok = !!(sameSecret(norm(body.agent || ''), norm(agentName())) & sameSecret(String(body.password || '').trim(), pw()));
+      if(!ok){ await new Promise(r => setTimeout(r, 600)); res.statusCode = 401; res.end('no'); return; }
+      const to = process.env.LEAD_EMAIL || 'ian@gongrealty.com';
+      const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#14110e;max-width:520px">
+<p style="font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#8a6526;margin:0 0 6px">87-14 57th Road, Penthouse A</p>
+<h2 style="font-family:Georgia,serif;font-weight:400;margin:0 0 16px">New Buyer Comparison login</h2>
+<table style="border-collapse:collapse"><tr><td style="padding:4px 16px 4px 0;color:#6f675e">Page</td><td><a href="https://www.57throadpha.com/compare">www.57throadpha.com/compare</a></td></tr>
+<tr><td style="padding:4px 16px 4px 0;color:#6f675e">Agent name</td><td><b>${attr(agentName())}</b></td></tr>
+<tr><td style="padding:4px 16px 4px 0;color:#6f675e">Password</td><td><b>${attr(pw())}</b></td></tr></table>
+<p style="color:#6f675e;font-size:13px;margin-top:18px">Agent name ignores capitalization; the password must match exactly. Sign-ins last 30 days. The old login no longer works.</p></div>`;
+      try {
+        const r = await fetch('https://api.resend.com/emails', { method:'POST',
+          headers:{ Authorization:'Bearer ' + process.env.RESEND_API_KEY, 'Content-Type':'application/json' },
+          body: JSON.stringify({ from: process.env.LEAD_FROM || 'Ian Gong <web@gongrealty.com>', to:[to], subject:'New login: 57th Rd PHA Buyer Comparison', html }) });
+        res.statusCode = r.ok ? 200 : 502; res.end(r.ok ? 'sent' : 'resend ' + r.status);
+      } catch(e){ res.statusCode = 502; res.end('error'); }
+      return;
+    }
     const agent = String(body.agent || '').trim().slice(0, 80);
     const given = String(body.password || '').trim();
     if(!agent){ send(res, 400, signInPage('name')); return; }
