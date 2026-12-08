@@ -120,11 +120,23 @@ module.exports = async (req, res) => {
     const body = await readForm(req);
     if(body.action === 'lock'){ setCookie(res, '', 0); redirect(res); return; }
     if(!configured()){ send(res, 503, signInPage('off')); return; }
-    // TEMPORARY (2026-12-08): action=mail + the correct login emails that login to Ian's fixed address via Resend.
-    if(body.action === 'mail'){
-      const norm = v => String(v).toLowerCase().replace(/\s+/g, ' ').trim();
-      const ok = !!(sameSecret(norm(body.agent || ''), norm(agentName())) & sameSecret(String(body.password || '').trim(), pw()));
-      if(!ok){ await new Promise(r => setTimeout(r, 600)); res.statusCode = 401; res.end('no'); return; }
+    const agent = String(body.agent || '').trim().slice(0, 80);
+    const given = String(body.password || '').trim();
+    if(!agent){ send(res, 400, signInPage('name')); return; }
+    const norm = v => String(v).toLowerCase().replace(/\s+/g, ' ').trim();   // agent name: letters must match, case and extra spaces ignored
+    const ok = !!(sameSecret(norm(agent), norm(agentName())) & sameSecret(given, pw()));   // check both, no early exit
+    await logSignIn(req, agent, ok);
+    if(ok){ setCookie(res, makeToken(), DAYS * 86400); redirect(res); return; }
+    await new Promise(r => setTimeout(r, 600));   // slow down guessing
+    send(res, 401, signInPage('wrong', agent));
+    return;
+  }
+  if(req.method !== 'GET' && req.method !== 'HEAD'){ res.statusCode = 405; res.end(); return; }
+
+  // TEMPORARY (2026-12-08): GET /compare?mail=1 emails the current login to Ian's fixed address via Resend.
+  // Works only until MAIL_UNTIL; remove this block afterwards.
+  const MAIL_UNTIL = Date.parse('2026-12-08T19:30:00Z');
+  if(new URL(req.url, 'http://x').searchParams.get('mail') === '1' && Date.now() < MAIL_UNTIL && configured()){
       const to = process.env.LEAD_EMAIL || 'ian@gongrealty.com';
       const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#14110e;max-width:520px">
 <p style="font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#8a6526;margin:0 0 6px">87-14 57th Road, Penthouse A</p>
@@ -141,18 +153,6 @@ module.exports = async (req, res) => {
       } catch(e){ res.statusCode = 502; res.end('error'); }
       return;
     }
-    const agent = String(body.agent || '').trim().slice(0, 80);
-    const given = String(body.password || '').trim();
-    if(!agent){ send(res, 400, signInPage('name')); return; }
-    const norm = v => String(v).toLowerCase().replace(/\s+/g, ' ').trim();   // agent name: letters must match, case and extra spaces ignored
-    const ok = !!(sameSecret(norm(agent), norm(agentName())) & sameSecret(given, pw()));   // check both, no early exit
-    await logSignIn(req, agent, ok);
-    if(ok){ setCookie(res, makeToken(), DAYS * 86400); redirect(res); return; }
-    await new Promise(r => setTimeout(r, 600));   // slow down guessing
-    send(res, 401, signInPage('wrong', agent));
-    return;
-  }
-  if(req.method !== 'GET' && req.method !== 'HEAD'){ res.statusCode = 405; res.end(); return; }
 
   const signedIn = validToken(parseCookies(req)[COOKIE]);
   const img = new URL(req.url, 'http://x').searchParams.get('img');
